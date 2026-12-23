@@ -71,6 +71,21 @@ class RadioData() {
         return ""
     }
 
+    /** 同期ファイル用の名前と14桁日時(JST) */
+    fun syncEpisode(): SyncEpisode {
+        val name = getName()
+        var key = ""
+        if (documentFile != null) {
+            key = Regex("(?<!\\d)20\\d{12}(?!\\d)").find(name)?.value ?: ""
+        }
+        // ポッドキャストは配信日時を JST にすると、podcast_dl.py のファイル名と一致する
+        if (key.isEmpty() && item != null) {
+            key = date?.withZoneSameInstant(ZoneId.of("Asia/Tokyo"))
+                ?.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")) ?: ""
+        }
+        return SyncEpisode(name, key)
+    }
+
     fun getTime(): String {
         if(date!=null){
             return date!!.format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"))

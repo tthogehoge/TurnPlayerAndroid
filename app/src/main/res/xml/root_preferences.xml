@@ -16,6 +16,22 @@
             app:useSimpleSummaryProvider="true"
             />
 
+        <Preference
+            app:key="setting_sync_open"
+            app:title="select sync file"
+            />
+
+        <Preference
+            app:key="setting_sync_create"
+            app:title="create sync file"
+            />
+
+        <EditTextPreference
+            app:key="sync_file"
+            app:title="sync file"
+            app:useSimpleSummaryProvider="true"
+            />
+
         <EditTextPreference
             app:key="url"
             app:title="podcast rss url"

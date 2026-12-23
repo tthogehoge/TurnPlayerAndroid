@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     }
     private var errCount = 0
+    private var syncing = false
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, service: IBinder) {
@@ -120,15 +121,12 @@ class MainActivity : ComponentActivity() {
         binding.buttonPlay.setOnClickListener {
             playbackService?.let {
                 if (it.isPlaying) {
-                    it.pause()
-                    saveString(SAVE_POS, it.currentPosition.toString())
+                    it.pause()  // 位置の保存と同期ファイルへの書き出しもする
                     binding.buttonPlay.setText(R.string.button_play)
                     binding.buttonPlay.icon = ContextCompat.getDrawable(this, R.drawable.baseline_play_arrow_24)
                 } else {
                     unMute()
-                    it.start()
-                    binding.buttonPlay.setText(R.string.button_pause)
-                    binding.buttonPlay.icon = ContextCompat.getDrawable(this, R.drawable.baseline_pause_24)
+                    playFromSync()
                 }
             }
         }
@@ -170,6 +168,11 @@ class MainActivity : ComponentActivity() {
                 playbackService?.let {
                     if (it.isPlaying) {
                         val pos = it.currentPosition
+                        // 再生中に終了させられても、古い同期ファイルで巻き戻らないようにする
+                        if (pos > 0) {
+                            saveString(SAVE_POS, pos.toString())
+                            saveString(SAVE_UPDATED, (System.currentTimeMillis() / 1000.0).toString())
+                        }
                         var sec = pos / 1000
                         var min = sec / 60
                         sec %= 60
@@ -217,7 +220,9 @@ class MainActivity : ComponentActivity() {
             var ret = false
             if (errCount < 5) {
                 playbackService?.let {
-                    saveString(SAVE_POS, it.currentPosition.toString())
+                    if (it.isPrepared) {
+                        saveString(SAVE_POS, it.currentPosition.toString())
+                    }
                     it.stop()
                 }
                 resume()
@@ -440,8 +445,47 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            applySync()
             binding.loadingSpinner.visibility = View.GONE
             resume()
+        }
+    }
+
+    /** 同期ファイルの方が新しければ、その回と位置を保存値にする。取り込んだら true */
+    private suspend fun applySync(): Boolean {
+        val sync = withContext(Dispatchers.IO) { SyncFile.read(applicationContext) } ?: return false
+        if (sync.updated <= (loadString(SAVE_UPDATED, "0").toDoubleOrNull() ?: 0.0)) {
+            return false
+        }
+        // ファイル名の一致を優先し、無ければ14桁日時が一致するもの
+        val radioData = radioDataList.firstOrNull { it.getName() == sync.episode.name }
+            ?: radioDataList.firstOrNull {
+                sync.episode.key.isNotEmpty() && it.syncEpisode().key == sync.episode.key
+            }
+            ?: return false
+        saveString(SAVE_FILE, radioData.getSaveFile())
+        saveString(SAVE_TIME, radioData.getTime())
+        saveString(SAVE_POS, (sync.pos * 1000).toInt().coerceAtLeast(0).toString())
+        saveString(SAVE_UPDATED, sync.updated.toString())
+        return true
+    }
+
+    /** 再生ボタン: 他の端末で聴き進めていればその位置から、そうでなければ続きから */
+    private fun playFromSync() {
+        if (syncing) return
+        syncing = true
+        lifecycleScope.launch {
+            try {
+                if (applySync()) {
+                    resume()  // 一覧の選択とスクロールもここで追従する
+                } else {
+                    playbackService?.start()
+                    binding.buttonPlay.setText(R.string.button_pause)
+                    binding.buttonPlay.icon = ContextCompat.getDrawable(this@MainActivity, R.drawable.baseline_pause_24)
+                }
+            } finally {
+                syncing = false
+            }
         }
     }
 
@@ -624,6 +668,7 @@ class MainActivity : ComponentActivity() {
                 saveString(SAVE_POS, "0")
             }
             binding.progressBar.visibility = View.GONE
+            it.episode = radioData.syncEpisode()
             it.play(radioData.uri(), radioData.url())
         }
     }
@@ -656,6 +701,9 @@ class MainActivity : ComponentActivity() {
                 radioPlay(radioDataList[idx], 0)
                 val adapter: MyRecyclerViewAdapter = binding.recyclerview.adapter as MyRecyclerViewAdapter
                 adapter.changeSelection(idx)
+            } else {
+                // 最後まで聴き終わった
+                playbackService?.savePosition(0)
             }
         }
     }

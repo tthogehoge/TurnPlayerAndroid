@@ -13,6 +13,8 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.OnCompletionListener, MediaPlayer.OnErrorListener, MediaPlayer.OnBufferingUpdateListener {
 
@@ -20,6 +22,11 @@ class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.O
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private val binder = LocalBinder()
+
+    // 再生中の回(同期ファイルに書く)
+    var episode: SyncEpisode? = null
+    private var prepared = false
+    private val syncExecutor = Executors.newSingleThreadExecutor()
 
     var onPreparedCallback: (() -> Unit)? = null
     var onCompletionCallback: (() -> Unit)? = null
@@ -75,7 +82,29 @@ class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.O
             .build()
     }
 
+    /** 現在の再生位置を端末内と同期ファイルに保存する */
+    fun savePosition(msec: Int = currentPosition, wait: Boolean = false) {
+        val current = episode ?: return
+        val updated = System.currentTimeMillis() / 1000.0
+        getSharedPreferences(PREFERENCE_KEY, Context.MODE_PRIVATE).edit()
+            .putString(SAVE_POS, msec.toString())
+            .putString(SAVE_UPDATED, updated.toString())
+            .apply()
+        val task = syncExecutor.submit {
+            SyncFile.write(applicationContext, SyncPosition(current, msec / 1000.0, updated))
+        }
+        if (wait) {
+            // プロセス終了前に書き終える
+            try {
+                task.get(3, TimeUnit.SECONDS)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
     fun play(uri: Uri?, url: String?) {
+        prepared = false
         try {
             if (mediaPlayer == null) {
                 mediaPlayer = MediaPlayer()
@@ -105,6 +134,7 @@ class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.O
         mediaPlayer?.let {
             if (it.isPlaying) {
                 it.pause()
+                savePosition()
             }
         }
     }
@@ -118,6 +148,7 @@ class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.O
     }
 
     fun stop() {
+        prepared = false
         mediaPlayer?.let {
             try {
                 it.stop()
@@ -139,7 +170,12 @@ class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.O
     val duration: Int
         get() = mediaPlayer?.duration ?: 0
 
+    /** 読み込みが終わって再生位置が有効な状態か */
+    val isPrepared: Boolean
+        get() = prepared
+
     override fun onPrepared(mp: MediaPlayer?) {
+        prepared = true
         onPreparedCallback?.invoke()
     }
 
@@ -160,6 +196,7 @@ class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.O
         super.onDestroy()
         mediaPlayer?.release()
         mediaPlayer = null
+        syncExecutor.shutdown()
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
             wifiLock?.let { if (it.isHeld) it.release() }
@@ -170,6 +207,9 @@ class PlaybackService : Service(), MediaPlayer.OnPreparedListener, MediaPlayer.O
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        if (isPlaying) {
+            savePosition(wait = true)
+        }
         stop()
         stopSelf()
     }
