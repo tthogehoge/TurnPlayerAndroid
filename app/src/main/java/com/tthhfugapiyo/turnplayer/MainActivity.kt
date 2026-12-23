@@ -416,7 +416,7 @@ class MainActivity : ComponentActivity() {
             binding.loadingSpinner.visibility = View.VISIBLE
 
             val dir = loadSetting(SAVE_DIRECTORY, "")
-            if (dir != "") {
+            if (dir.isNotBlank()) {
                 val list = withContext(Dispatchers.IO) {
                     listDir(dir)
                 }
@@ -424,7 +424,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val url = loadSetting(SAVE_URL, "")
-            if (url != "") {
+            if (url.isNotBlank()) {
                 try {
                     val podcasts = withContext(Dispatchers.IO) {
                         fetchRssFeed(url)
@@ -516,7 +516,8 @@ class MainActivity : ComponentActivity() {
         val ary: ArrayList<RadioData> = arrayListOf()
         dir.listFiles().iterator().forEach {
             if (it.isFile) {
-                if (Path(it.name!!).extension == "m4a") {
+                val ext = Path(it.name ?: "").extension.lowercase()
+                if (ext == "m4a" || ext == "mp3") {
                     val dat = RadioData(it)
                     ary.add(dat)
                 }
