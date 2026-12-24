@@ -1,15 +1,60 @@
 # TurnPlayerAndroid
 
-m4a+podcast player
+m4a + podcast プレーヤー
 
-# feature
+フォルダ内の音声ファイルと podcast RSS の回を、1 つの一覧に日時の古い順で並べて再生します。
+再生が終わると、一覧の次の回に進みます。
 
-- resume playing title & playposition
-- volume control
-- sync playposition with other players through a file
+# 機能
 
-# how to use
+- 最後に聴いた回と再生位置を覚えて、続きから再生
+- 音量制御(ミュート / 解除)
+- スキップ(早送り / 巻き戻し)
+- バックグラウンド再生
+- ファイルを介して、他のプレーヤーと再生位置を同期
 
-- set podcast rss url
-- set m4a directory
-- (optional) select or create sync file
+# 使い方
+
+設定画面で次の項目を指定します。フォルダと RSS の URL は、どちらか一方だけでも両方でも使えます。
+
+| 設定項目 | 内容 |
+|----------|------|
+| select directory | m4a / mp3 を置いたフォルダ(サブフォルダも含む) |
+| podcast rss url | podcast の RSS の URL |
+| select sync file / create sync file | (任意)再生位置を共有するファイル |
+| enable volume control | (任意)ミュートボタンを使う |
+| skip time in sec | スキップする秒数(5〜300) |
+
+- 一覧の回をタップすると、先頭から再生します。
+- 起動すると、最後に聴いた回の続きを自動で再生します。
+- スキップボタンは再生中に使えます。
+
+## 回の日時
+
+端末内のファイルは、ファイル名中の 14 桁の日時(`YYYYMMDDhhmmss`、例: `20261223180000_title.m4a`)を使います。
+無い場合はファイルの更新日時を使います。
+
+## 音量制御
+
+「サイレントモード(通知の制限)へのアクセス」の権限が必要です。
+**注意:** 有効にすると、起動時とミュート解除時にメディア音量が最大になります。
+
+# 再生位置の同期
+
+小さな JSON ファイルを介して、[wisper_player](https://github.com/tthogehoge/wisper_player) などと
+最後に聴いた回と再生位置を引き継ぎます。
+
+1. 両方のプレーヤーから読み書きできる場所にファイルを置きます(Syncthing で同期するフォルダなど)。
+2. このアプリの設定で「create sync file」か「select sync file」を選びます。
+3. wisper_player では、環境変数 `SYNC_FILE` に同じファイルを指定します。
+
+- 読み込み: 起動時と再生ボタンを押したとき。手元の位置より新しい場合だけ反映します。
+- 書き出し: 一時停止したとき、再生中にアプリのタスクを終了したとき、一覧の最後まで聴き終わったとき。
+- 新しい方の位置を採用するので、各端末の時計は合わせておいてください。
+- 回はファイル名、または 14 桁の日時(podcast は配信日時の日本時間)で対応付けます。
+
+# ビルド
+
+Android Studio (JDK 17) でプロジェクトを開いてビルドします。Android 8.0 (API 26) 以降で動きます。
+
+設計の詳細は [DEVELOPMENT.md](DEVELOPMENT.md) を参照してください。
