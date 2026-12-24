@@ -420,9 +420,12 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             binding.loadingSpinner.visibility = View.VISIBLE
 
+            // 読み直すたびに新しいリストを作る(前の一覧に追加すると回が重複する)
+            var list = ArrayList<RadioData>()
+
             val dir = loadSetting(SAVE_DIRECTORY, "")
             if (dir.isNotBlank()) {
-                val list = withContext(Dispatchers.IO) {
+                list = withContext(Dispatchers.IO) {
                     listDir(dir)
                 }
                 updateList(list)
@@ -434,16 +437,16 @@ class MainActivity : ComponentActivity() {
                     val podcasts = withContext(Dispatchers.IO) {
                         fetchRssFeed(url)
                     }
-                    val list = radioDataList
                     for (item in podcasts) {
                         val radioData = RadioData(item)
                         list.add(radioData)
                     }
-                    updateList(list)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
             }
+            // 設定を消した場合も、前の一覧が残らないように常に反映する
+            updateList(list)
 
             applySync()
             binding.loadingSpinner.visibility = View.GONE
